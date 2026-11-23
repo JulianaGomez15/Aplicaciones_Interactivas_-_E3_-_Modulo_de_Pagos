@@ -1,0 +1,29 @@
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::               (v3.5.16)
+
+
+=== CASOS INVALIDOS (deben rechazarse) ===
+Rechazo esperado [Clave repetida con datos distintos]: DUPLICATE_PAYMENT_REQUEST - La clave de control ya fue usada con datos distintos: demo-clave-001
+Rechazo esperado [Monto distinto al total del pedido]: PAYMENT_AMOUNT_MISMATCH - El monto 100.00 no coincide con el total del pedido 32000.00
+Rechazo esperado [Pedido que no esta pendiente de pago]: ORDER_NOT_PAYABLE - El pedido no existe o no esta pendiente de pago: 00000000-0000-0000-0001-000000000004
+Rechazo esperado [Reembolso mayor al disponible]: REFUND_EXCEEDS_AMOUNT - El monto 10000.01 supera lo disponible para reembolsar (10000.00)
+Rechazo esperado [Aprobar un pago RECHAZADO]: PAYMENT_INVALID_STATE - Transicion invalida: RECHAZADO -> APROBADO
+
+Misma clave y mismos datos -> devuelve el pago original: d55e9a46-9486-4147-bd62-a58fbccc9e49
+
+Usuario de demo: demo / demo123 (Ana, 00000000-0000-0000-0000-000000000001)
+Sus medios de pago (para usar en POST /api/v1/payments):
+  Tarjeta de credito: c3860fe5-412e-4d19-baa7-977e70ec42f5
+  Billetera virtual:  e6b5b917-fb3d-4032-bc0f-5ef12fcff6dd
+
+Swagger UI: http://localhost:8089/swagger-ui.html
+H2 console: http://localhost:8089/h2-console (jdbc:h2:mem:pagos, user sa)
+2026-11-23T14:46:37.448Z  WARN 3025 --- [deliverygo-pagos] [           main] o.s.core.events.SpringDocAppInitializer  : SpringDoc /v3/api-docs endpoint is enabled by default. To disable it in production, set the property 'springdoc.api-docs.enabled=false'
+2026-11-23T14:46:37.450Z  WARN 3025 --- [deliverygo-pagos] [           main] o.s.core.events.SpringDocAppInitializer  : SpringDoc /swagger-ui.html endpoint is enabled by default. To disable it in production, set the property 'springdoc.swagger-ui.enabled=false'

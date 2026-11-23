@@ -1,0 +1,191 @@
+<section>
+<div class="cu-titulo"><div class="id">CU-01</div><h1>Iniciar pago</h1></div>
+<div class="ficha">
+<div class="k">Endpoint</div><div><code>POST /api/v1/payments</code></div>
+<div class="k">Rol</div><div>SERVICIO_ESCRITURA</div>
+<div class="k">Actor</div><div>Servicio de Pedidos</div>
+<div class="k">Respuesta</div><div>201 Created (o 200 si se repite)</div>
+<div class="k">Reglas</div><div class="ancho">RN-01 idempotencia · RN-02 monto igual al total · RN-03 un pago vivo por pedido ·
+RN-04 transiciones · RN-05 reintento con clave nueva · RN-09 historial · RN-11 sorteo</div>
+<div class="k">Errores</div><div class="ancho">400 VALIDATION_ERROR · 409 DUPLICATE_PAYMENT_REQUEST · 422 PAYMENT_USER_INVALID,
+PAYMENT_METHOD_INVALID, ORDER_NOT_PAYABLE, PAYMENT_AMOUNT_MISMATCH · 503 EXTERNAL_SERVICE_UNAVAILABLE</div>
+</div>
+<div class="oral"><p>Este es el caso de uso central del módulo. Cuando un cliente confirma su compra, el módulo de Pedidos nos
+manda la solicitud de pago con el pedido, el usuario, el medio de pago, el monto y una clave de control.</p>
+<p>Nosotros validamos contra los otros módulos que el usuario esté activo y que el pedido esté pendiente de pago, y que
+el monto coincida exactamente con el total. Si está todo bien, creamos el pago en estado PENDIENTE y lo autorizamos de
+forma simulada con un sorteo: 70 % aprobado, 10 % fondos insuficientes, 10 % no autorizado por el banco y 10 %
+error. Con el resultado guardado le avisamos a Pedidos y le pedimos a Notificaciones el comprobante.</p></div>
+
+<h2><span class="num">1</span> Consola</h2>
+<p>Ejecutá el pago desde el Swagger (paso 2) y mirá la consola de IntelliJ. Cada request imprime un bloque con un
+renglón por paso. En la corrida que capturamos, el primer intento lo rechazó el banco:</p>
+<pre class="consola" data-cap="automatico:cu01-intento-1"></pre>
+<p>Como un pago no aprobado se puede reintentar con otra clave de control (RN-05), mandamos la misma solicitud con
+<code>claveControl: "oral-2"</code> y salió aprobado:</p>
+<pre class="consola" data-cap="automatico:cu01-intento-2"></pre>
+<table>
+<thead><tr><th style="width:20%">Renglón</th><th>Qué está pasando</th><th style="width:27%">Dónde está en el código</th></tr></thead>
+<tbody>
+<tr><td>SOLICITUD</td><td>Llegó la solicitud, ya validada en formato por <code>@Valid</code>.</td><td><code>PagoService.iniciar()</code> línea 106</td></tr>
+<tr><td>VALIDACION (5)</td><td>Usuario activo (consulta a Usuarios), medio de pago del usuario, pedido en BORRADOR (consulta a Pedidos),
+monto igual al total y que el pedido no tenga otro pago vivo.</td><td><code>PagoService.validar()</code> líneas 180 a 222</td></tr>
+<tr><td>REGISTRO</td><td>Se guarda el pago PENDIENTE y el alta en el historial.</td><td><code>registrarPago()</code> línea 224</td></tr>
+<tr><td>SORTEO</td><td>Sale un número entre 1 y 100: del 1 al 70 aprueba, del 71 al 80 fondos insuficientes, del 81 al 90 no
+autorizado y del 91 al 100 error.</td><td><code>AutorizadorSimulado.sortear()</code> línea 52</td></tr>
+<tr><td>AUTORIZACION</td><td>El pago pasa al estado sorteado y queda en el historial.</td><td><code>cambiarEstado()</code> línea 271</td></tr>
+<tr><td>PEDIDOS / NOTIFICACION</td><td>Ya con el cambio guardado, avisa a Pedidos y pide el comprobante o el aviso.</td>
+<td><code>despuesDeResolver()</code> línea 284</td></tr>
+</tbody>
+</table>
+<p>Los otros dos resultados posibles del sorteo se ven así (para capturarlos pusimos <code>peso.aprobado=0</code>; por eso
+dice "de 30"):</p>
+<pre class="consola" data-cap="sorteo:RECHAZADO"></pre>
+<pre class="consola" data-cap="sorteo:ERROR"></pre>
+<p>Y si una regla no se cumple, el bloque corta en la validación que falló y no se crea el pago. Por ejemplo, pagar el
+pedido 2 (total 8500.50) con 100:</p>
+<pre class="consola" data-cap="automatico:cu01-error-monto"></pre>
+
+<h2><span class="num">2</span> Swagger</h2>
+<ol class="hacer">
+<li>Verificá que estás autorizado (candado cerrado). Si no, login con demo / demo123 y Authorize.</li>
+<li>Abrí <b>Pagos</b> → <code>POST /api/v1/payments</code> → <b>Try it out</b>.</li>
+<li>Pegá este body, con el <code>codigoMedioPago</code> que imprimió la consola al arrancar (o el que te devolvió CU-08):</li>
+</ol>
+<pre class="body">{
+  "codigoPedido": "00000000-0000-0000-0001-000000000003",
+  "codigoUsuario": "00000000-0000-0000-0000-000000000001",
+  "codigoMedioPago": "&lt;pegá acá el código de la tarjeta&gt;",
+  "monto": 32000.00,
+  "moneda": "ARS",
+  "claveControl": "oral-1"
+}</pre>
+<ol class="hacer" start="4" style="counter-reset: paso 3">
+<li><b>Execute</b>. Mostrá el <b>201</b>, el <code>estado</code> y el <code>motivo</code> de la respuesta.</li>
+<li>Mostrá el header <code>location</code>: es la URL del pago recién creado (la que usa CU-04).</li>
+<li>Si no salió APROBADO, cambiá la <code>claveControl</code> (por ejemplo "oral-2") y ejecutá de nuevo.</li>
+</ol>
+<figure><img class="grande" data-cap="automatico:cu01-intento-2"><figcaption>Segundo intento: 201 con el pago APROBADO,
+<code>motivo: null</code> y el header <code>location</code>.</figcaption></figure>
+<p>La respuesta del primer intento (NO_AUTORIZADO) también es un 201, porque el pago se creó; el resultado del negocio va
+en <code>estado</code> y <code>motivo</code>:</p>
+<pre class="json" data-cap="automatico:cu01-intento-1"></pre>
+<h3>Mostrar un error</h3>
+<p>Con la misma pantalla, cambiá un dato para mostrar cada regla:</p>
+<table>
+<thead><tr><th style="width:42%">Cambiá en el body…</th><th>Respuesta</th></tr></thead>
+<tbody>
+<tr><td><code>"monto": 100</code> con el pedido 2</td><td>422 <code>PAYMENT_AMOUNT_MISMATCH</code> (RN-02)</td></tr>
+<tr><td>El pedido 3 otra vez, con otra clave, después de aprobado</td><td>422 <code>ORDER_NOT_PAYABLE</code> "ya tiene un pago
+pendiente o aprobado" (RN-03)</td></tr>
+<tr><td><code>codigoPedido</code> terminado en <code>…0004</code></td><td>422 <code>ORDER_NOT_PAYABLE</code> (pedido cancelado)</td></tr>
+<tr><td><code>codigoUsuario</code> terminado en <code>…0003</code></td><td>422 <code>PAYMENT_USER_INVALID</code> (usuario inactivo)</td></tr>
+<tr><td><code>codigoPedido</code> terminado en <code>…0099</code></td><td>503 <code>EXTERNAL_SERVICE_UNAVAILABLE</code> (Pedidos no responde)</td></tr>
+<tr><td>Borrá la línea de <code>claveControl</code></td><td>400 <code>VALIDATION_ERROR</code> (lo corta <code>@Valid</code>, ni llega al servicio)</td></tr>
+</tbody>
+</table>
+<figure><img class="media" data-cap="automatico:cu01-error-monto"><figcaption>Monto distinto al total del pedido: 422 con el
+formato de error del ecosistema (code, message, path y correlationId).</figcaption></figure>
+</section>
+
+<section>
+<h2 style="margin-top:0"><span class="num">3</span> Código</h2>
+<figure class="diagrama" data-alto="15.5">
+<pre class="mermaid">
+flowchart TD
+    A["Swagger: POST /api/v1/payments<br/>body CrearPagoRequest"] --> B["SecurityConfig, línea 50<br/>rol SERVICIO_ESCRITURA"]
+    B --> C["PagoController.iniciar(), línea 40<br/>@Valid CrearPagoRequest"]
+    C --> D["PagoService.iniciarPago(), línea 89<br/>→ iniciar(), línea 101"]
+    D --> E["buscarPorClave(), línea 161<br/>RN-01: ¿la clave ya se usó?"]
+    E -- "sí, mismos datos" --> R1["200 con el pago existente"]
+    E -- "sí, otros datos" --> R2["409 DUPLICATE_PAYMENT_REQUEST"]
+    E -- "no" --> F["validar(), línea 180<br/>Usuarios · medio de pago · Pedidos · monto · pago vivo"]
+    F -- "falla una regla" --> R3["422 o 503 (no se crea el pago)"]
+    F --> G["registrarPago(), línea 224<br/>transacción 1: INSERT pago PENDIENTE + historial"]
+    G --> H["AutorizadorSimulado.sortear(), línea 52<br/>RN-11"]
+    H --> I["cambiarEstado(), línea 271<br/>transacción 2: Pago.resolver() + historial"]
+    I --> J["despuesDeResolver(), línea 284<br/>aviso a Pedidos + Notificaciones"]
+    J --> K["PagoController, línea 46<br/>201 Created + Location"]
+    classDef err fill:#fdecec,stroke:#c0392b
+    classDef ok fill:#eaf6ea,stroke:#3c8d3c
+    class R2,R3 err
+    class R1,K ok
+</pre>
+<figcaption>Recorrido de CU-01 por el código.</figcaption>
+</figure>
+<ol class="recorrido">
+<li><b>SecurityConfig</b> (línea 50): solo un JWT con rol SERVICIO_ESCRITURA puede hacer este POST. Es el rol de Pedidos.</li>
+<li><b>CrearPagoRequest</b>: las anotaciones validan el formato antes de entrar al controlador.</li>
+<li><b>PagoController.iniciar()</b> (línea 40): llama al servicio y elige 201 (pago nuevo) o 200 (clave repetida).</li>
+<li><b>PagoService.iniciar()</b> (línea 101): el método principal. Primero idempotencia, después validaciones, después
+las dos transacciones cortas y por último los avisos.</li>
+<li><b>validar()</b> (línea 180): las cinco validaciones, cada una con su <code>PagoException</code>.</li>
+<li><b>AutorizadorSimulado.sortear()</b> (línea 52) y <b>Pago.resolver()</b> (línea 121): el sorteo y el cambio de estado.</li>
+<li><b>despuesDeResolver()</b> (línea 284): aviso a Pedidos y notificación, con el pago ya guardado.</li>
+</ol>
+
+<h3>El DTO y el controlador</h3>
+<div class="codigo" data-archivo="dto/CrearPagoRequest.java" data-lineas="13-42" data-marcar="13,27-29,38-39"></div>
+<div class="codigo" data-archivo="controller/PagoController.java" data-lineas="38-49" data-marcar="40-44,46-48"></div>
+<div class="oral"><p>El controlador no tiene reglas de negocio. Con <code>@Valid</code>, Spring valida el DTO antes de entrar: si
+falta un campo o el monto es negativo, responde 400 y el servicio ni se entera. Después llama al servicio y solo
+decide el código HTTP: 201 con el header <code>Location</code> si el pago es nuevo, o 200 si la clave ya se había
+usado.</p></div>
+
+<h3>El servicio: el orden de las cosas</h3>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="98-151" data-marcar="113-116,118,122,139,143-145"></div>
+<div class="oral"><p>Lo importante de este método es el orden. Primero vemos si la clave de control ya se usó. Después validamos
+contra Usuarios y Pedidos <b>sin</b> transacción abierta, porque son llamadas HTTP y no queremos tener la base tomada
+mientras esperamos. Recién ahí abrimos una transacción corta para insertar el pago, sorteamos, y abrimos otra para el
+cambio de estado. Los avisos a Pedidos y a Notificaciones salen después del commit: si alguno falla, el pago no se
+revierte.</p></div>
+
+<h3>Las validaciones</h3>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="179-222" data-marcar="182,189,198,207,215"></div>
+
+<h3>Guardar el pago</h3>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="224-233" data-marcar="225,227,230-231"></div>
+
+<h3>El sorteo</h3>
+<div class="codigo" data-archivo="services/AutorizadorSimulado.java" data-lineas="52-73" data-marcar="53,63,66,69"></div>
+<div class="oral"><p>El sorteo saca un número entre 1 y la suma de los pesos, que por defecto es 100. Los números se reparten en
+franjas consecutivas: del 1 al 70 aprueba, del 71 al 80 fondos insuficientes, del 81 al 90 no autorizado y del 91 al
+100 error. Los pesos se configuran en <code>application.properties</code>.</p></div>
+
+<h3>El cambio de estado y la regla de transiciones</h3>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="270-281" data-marcar="273-274,277-279"></div>
+<div class="lado">
+<div class="codigo" data-archivo="model/Pago.java" data-lineas="120-128" data-marcar="122-124"></div>
+<div class="codigo" data-archivo="model/EstadoPago.java" data-lineas="13-21" data-marcar="16-19"></div>
+</div>
+<div class="oral"><p>El estado del pago solo cambia en un lugar: <code>Pago.resolver()</code>. Ese método le pregunta al enum
+<code>EstadoPago</code> si la transición es válida. Desde PENDIENTE se puede ir a APROBADO, RECHAZADO, NO_AUTORIZADO o
+ERROR; desde APROBADO solo a REEMBOLSADO; y los demás son finales. Cualquier otra cosa tira 409
+<code>PAYMENT_INVALID_STATE</code>. Es la regla RN-04 y vive en el modelo, no en el servicio.</p></div>
+
+<h3>Después del commit: avisos</h3>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="283-316" data-marcar="294,297,299"></div>
+<div class="codigo" data-archivo="integration/NotificacionesGateway.java" data-lineas="39-47" data-marcar="43-45"></div>
+
+<div class="preguntas">
+<h3>Si te preguntan…</h3>
+<div class="pregunta"><b>¿Por qué responde 201 aunque el pago salga rechazado?</b>Porque el recurso pago sí se creó y queda
+registrado para auditoría. El resultado de negocio (aprobado o no) va en el cuerpo, en <code>estado</code> y
+<code>motivo</code>. Un 4xx sería decir que la solicitud estaba mal, y no es el caso.</div>
+<div class="pregunta"><b>¿Por qué dos transacciones y no una sola?</b>Para no tener la base bloqueada mientras se llama a otros
+módulos. Las consultas a Usuarios y Pedidos se hacen antes de abrir la transacción, y los avisos después del commit. Si
+Notificaciones tarda o falla, el pago ya quedó guardado.</div>
+<div class="pregunta"><b>¿Qué pasa si Pedidos o Usuarios no responden?</b>El cliente lanza
+<code>EXTERNAL_SERVICE_UNAVAILABLE</code>, se responde 503 y no se crea el pago. Se prueba con el pedido o el usuario
+terminado en 99.</div>
+<div class="pregunta"><b>¿Cómo sabe Pagos el total del pedido?</b>No confía en el monto que le mandan: se lo pregunta a Pedidos
+(<code>pedidosClient.buscarPedido</code>, línea 198) y compara con <code>compareTo</code> porque son
+<code>BigDecimal</code> (línea 207).</div>
+<div class="pregunta"><b>¿Los otros módulos son reales?</b>Hoy están simulados con clases <code>*ClientSimulado</code> que
+devuelven datos fijos. Con <code>integraciones.modo=rest</code> se usan los <code>*ClientRest</code>, que hacen HTTP de
+verdad. El servicio no cambia: depende de una interfaz.</div>
+<div class="pregunta"><b>¿Qué pasa si llegan dos solicitudes iguales al mismo tiempo?</b>Lo cubre CU-09: la columna
+<code>clave_control</code> es UNIQUE, así que la segunda inserción falla y se devuelve el pago de la primera (líneas
+123 a 131).</div>
+</div>
+</section>

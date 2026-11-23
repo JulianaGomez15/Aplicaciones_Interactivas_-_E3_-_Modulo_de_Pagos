@@ -1,0 +1,245 @@
+<section class="sin-salto portada">
+<div class="materia">APLICACIONES INTERACTIVAS · TPO DELIVERYGO</div>
+<h1>Guía para el oral<br>Módulo de Pagos</h1>
+<div class="sub">Cómo mostrar y explicar cada caso de uso: primero en la consola, después en el Swagger y por
+último en el código.</div>
+<div class="pasos">
+  <div class="paso"><b>1 · Consola</b>Levantamos la aplicación y leemos lo que imprime en cada paso del flujo.</div>
+  <div class="paso"><b>2 · Swagger</b>Nos autorizamos con el JWT, ejecutamos el endpoint y mostramos la respuesta.</div>
+  <div class="paso"><b>3 · Código</b>Seguimos el mismo request archivo por archivo, con número de línea.</div>
+</div>
+<div class="equipo">Equipo N.º 03 · Diaz, Federico · Gómez Traverso, Juliana · Carpiniello, Santino · Liuboschitz, Tobias<br>
+Todas las salidas de consola, respuestas y capturas de esta guía son reales: salen de correr la aplicación.
+El código se copia del repositorio al generar el PDF, así que los números de línea coinciden con el proyecto.</div>
+</section>
+
+<section>
+<h1>Cómo usar esta guía</h1>
+<p>En el oral nos van a pedir un caso de uso cualquiera y lo vamos a recorrer en tres pasos. Cada capítulo de esta
+guía sigue ese mismo orden, así que sirve como guion: lo leés de arriba hacia abajo mientras lo mostrás.</p>
+<table>
+<thead><tr><th style="width:22%">Recuadro</th><th>Para qué sirve</th></tr></thead>
+<tbody>
+<tr><td><b style="color:#3c8d3c">QUÉ DECIR</b></td><td>El texto para decir en voz alta, en el tono del oral. No hace falta repetirlo
+textual: es la idea que tiene que quedar clara.</td></tr>
+<tr><td><b style="color:#a57d00">TIP</b></td><td>Un atajo o algo que suma puntos si lo mencionás.</td></tr>
+<tr><td><b style="color:#c0392b">OJO</b></td><td>Algo que puede salir mal en vivo y cómo evitarlo.</td></tr>
+<tr><td><b style="color:#4b2f9b">Si te preguntan…</b></td><td>Preguntas probables del profesor, con la respuesta corta.</td></tr>
+<tr><td>Línea amarilla</td><td>En los bloques de código, la línea marcada es la que conviene señalar con el mouse.</td></tr>
+</tbody>
+</table>
+
+<h2>Los casos de uso</h2>
+<p>El documento del TPO tiene diez casos de uso más uno que agregamos después (CU-11, baja de medio de pago).
+Están todos.</p>
+<table class="indice">
+<thead><tr><th style="width:9%">CU</th><th style="width:29%">Nombre</th><th style="width:48%">Endpoint</th><th>Imprime en consola</th></tr></thead>
+<tbody>
+<tr><td>CU-01</td><td>Iniciar pago</td><td><code>POST /api/v1/payments</code></td><td class="ok">Sí</td></tr>
+<tr><td>CU-02</td><td>Autorizar pago (modo manual)</td><td><code>PATCH /api/v1/payments/{codigoPago}/approve</code></td><td class="ok">Sí</td></tr>
+<tr><td>CU-03</td><td>Rechazar pago (modo manual)</td><td><code>PATCH /api/v1/payments/{codigoPago}/reject</code></td><td class="ok">Sí</td></tr>
+<tr><td>CU-04</td><td>Consultar pago</td><td><code>GET /api/v1/payments/{codigoPago}</code></td><td class="mal">No</td></tr>
+<tr><td>CU-05</td><td>Reembolsar pago</td><td><code>POST /api/v1/payments/{codigoPago}/refund</code></td><td class="ok">Sí</td></tr>
+<tr><td>CU-06</td><td>Listar pagos</td><td><code>GET /api/v1/payments</code></td><td class="mal">No</td></tr>
+<tr><td>CU-07</td><td>Pagos de un pedido</td><td><code>GET /api/v1/payments?codigoPedido=…</code></td><td class="mal">No</td></tr>
+<tr><td>CU-08</td><td>Registrar medio de pago</td><td><code>POST /api/v1/payment-methods</code></td><td class="mal">No</td></tr>
+<tr><td>CU-09</td><td>Solicitud duplicada (idempotencia)</td><td><code>POST /api/v1/payments</code> repetido</td><td class="ok">Sí</td></tr>
+<tr><td>CU-10</td><td>Historial de estados</td><td><code>GET /api/v1/payments/{codigoPago}/history</code></td><td class="mal">No</td></tr>
+<tr><td>CU-11</td><td>Dar de baja medio de pago</td><td><code>DELETE /api/v1/payment-methods/{codigoMedioPago}</code></td><td class="mal">No</td></tr>
+</tbody>
+</table>
+<p>Las operaciones que cambian el estado de un pago imprimen un bloque en la consola con cada paso. Las consultas y
+los medios de pago no imprimen nada: en esos casos la consola solo sirve para sacar los códigos que imprime al
+arrancar, y lo que se muestra es la respuesta en el Swagger. Cada capítulo lo aclara.</p>
+<div class="tip"><p>Si el profesor no dice por dónde empezar, arrancá por CU-01: es el caso más completo (valida contra
+otros módulos, sortea, avisa y notifica) y deja creado un pago que después sirve para mostrar CU-04, CU-05, CU-07 y
+CU-10.</p></div>
+</section>
+
+<section>
+<h1>Antes de empezar</h1>
+<h2><span class="num">1</span> Levantar la aplicación</h2>
+<ol class="hacer">
+<li>En IntelliJ abrí <code>PagosApplication</code> y dale a Run (el triángulo verde). También se puede con
+<code>mvn spring-boot:run</code> desde la carpeta del proyecto.</li>
+<li>Esperá a que en la consola aparezca el bloque de abajo. La aplicación queda escuchando en el puerto
+<b>8089</b>.</li>
+</ol>
+<p>La base es H2 en memoria: cada vez que arranca está vacía y carga los datos de demo pasando por los mismos
+servicios que usa la API. Al final imprime esto:</p>
+<pre class="consola" data-cap="arranque"></pre>
+<div class="oral"><p>Al arrancar, la aplicación carga datos de prueba usando los mismos servicios que la API: crea dos medios de
+pago, un pago aprobado con un reembolso parcial y un pago rechazado. Después prueba a propósito cinco casos
+inválidos para mostrar que las reglas de negocio se cumplen. Al final nos deja los códigos que vamos a necesitar
+en el Swagger.</p></div>
+<table>
+<thead><tr><th style="width:36%">Línea de la consola</th><th>Para qué la vas a usar</th></tr></thead>
+<tbody>
+<tr><td>Rechazo esperado […]</td><td>Cinco reglas de negocio probadas al arrancar: clave repetida, monto distinto, pedido
+cancelado, reembolso excedido y aprobar un rechazado. Si te preguntan por una regla, la podés señalar acá.</td></tr>
+<tr><td>Misma clave y mismos datos -&gt; devuelve el pago original: <i>código</i></td><td>Es el código del pago
+<b>aprobado</b> del pedido 1. Tiene 10000 disponibles para reembolsar (15000 menos un reembolso de 5000). Sirve
+para CU-04, CU-05 y CU-10 sin crear nada.</td></tr>
+<tr><td>Tarjeta de credito / Billetera virtual</td><td>Los <code>codigoMedioPago</code> de Ana, para iniciar un pago
+(CU-01) sin registrar un medio nuevo.</td></tr>
+<tr><td>Swagger UI</td><td>La dirección para abrir el Swagger.</td></tr>
+</tbody>
+</table>
+<div class="ojo"><p>Los códigos (UUID) cambian cada vez que se reinicia la aplicación. Copialos de la consola de esa
+ejecución, no de esta guía.</p></div>
+
+<h2><span class="num">2</span> Los datos de prueba</h2>
+<p>Pagos no tiene pedidos ni usuarios propios: se los pregunta a los módulos de Pedidos y Usuarios. Mientras esos
+módulos no estén conectados, los simulan <code>PedidosClientSimulado</code> y <code>UsuariosClientSimulado</code>
+con estos datos fijos:</p>
+<table>
+<thead><tr><th style="width:43%">Pedido (<code>codigoPedido</code>)</th><th style="width:12%">Total</th><th>Para qué sirve</th></tr></thead>
+<tbody>
+<tr><td><code>00000000-0000-0000-0001-000000000001</code></td><td>15000.00</td><td>Ya tiene un pago APROBADO de la demo: no
+se puede volver a pagar.</td></tr>
+<tr><td><code>00000000-0000-0000-0001-000000000002</code></td><td>8500.50</td><td>Tiene un pago RECHAZADO de la demo: se puede
+reintentar con otra clave.</td></tr>
+<tr><td><code>00000000-0000-0000-0001-000000000003</code></td><td>32000.00</td><td><b>Libre.</b> El que conviene usar para
+CU-01.</td></tr>
+<tr><td><code>00000000-0000-0000-0001-000000000004</code></td><td>4200.00</td><td>Está CANCELADO: da 422
+<code>ORDER_NOT_PAYABLE</code>.</td></tr>
+<tr><td><code>00000000-0000-0000-0001-000000000099</code></td><td>—</td><td>Simula que Pedidos no responde: da 503.</td></tr>
+</tbody>
+</table>
+<table>
+<thead><tr><th style="width:43%">Usuario (<code>codigoUsuario</code>)</th><th>Para qué sirve</th></tr></thead>
+<tbody>
+<tr><td><code>00000000-0000-0000-0000-000000000001</code></td><td><b>Ana</b>, el usuario de demo. El que se usa siempre.</td></tr>
+<tr><td><code>00000000-0000-0000-0000-000000000003</code></td><td>Usuario inactivo: da 422 <code>PAYMENT_USER_INVALID</code>.</td></tr>
+<tr><td><code>00000000-0000-0000-0000-000000000099</code></td><td>Simula que Usuarios no responde: da 503.</td></tr>
+</tbody>
+</table>
+<div class="codigo" data-archivo="integration/PedidosClientSimulado.java" data-lineas="26-40" data-marcar="29"></div>
+
+<h2><span class="num">3</span> Abrir el Swagger y autorizarse</h2>
+<ol class="hacer">
+<li>Abrí <code>http://localhost:8089/swagger-ui.html</code>.</li>
+<li>Bajá hasta <b>Auth (solo demo)</b> → <code>POST /auth/login</code> → <b>Try it out</b>. Poné
+<code>{"username": "demo", "password": "demo123"}</code> y <b>Execute</b>.</li>
+<li>Copiá el <code>token</code> de la respuesta, <b>sin comillas</b>.</li>
+<li>Arriba a la derecha, botón <b>Authorize</b> → pegá el token (sin escribir "Bearer") → <b>Authorize</b> →
+<b>Close</b>. Los candados quedan cerrados.</li>
+</ol>
+<figure><img class="grande" data-cap="automatico:swagger-inicio"><figcaption>El Swagger UI del módulo. Cada bloque de
+color es un endpoint; el verbo HTTP va a la izquierda.</figcaption></figure>
+<figure><img class="grande" data-cap="automatico:login"><figcaption><code>POST /auth/login</code> con
+demo / demo123: devuelve el JWT y los roles.</figcaption></figure>
+<div class="lado">
+<figure><img style="width:100%" data-cap="automatico:authorize"><figcaption>Authorize: se pega solo el token.</figcaption></figure>
+<figure><img style="width:100%" data-cap="automatico:authorize-ok"><figcaption>Autorizado: a partir de acá cada request
+lleva <code>Authorization: Bearer …</code>.</figcaption></figure>
+</div>
+<div class="oral"><p>En el ecosistema real el token lo emite el módulo de Usuarios. Como todavía no está integrado, nuestro
+<code>/auth/login</code> lo simula. El usuario <code>demo</code> tiene los cinco roles, así que con un solo login podemos
+probar todos los endpoints. Igual los permisos se siguen controlando endpoint por endpoint en
+<code>SecurityConfig</code>.</p></div>
+<div class="ojo"><p>El token vence a los 60 minutos (<code>app.jwt.expiration-minutes</code>). Si en el medio del oral
+empieza a dar 401, volvé a hacer login y Authorize.</p></div>
+
+<h2><span class="num">4</span> Controlar el sorteo (si querés un resultado fijo)</h2>
+<p>Iniciar un pago (CU-01) sortea el resultado: 70 % aprobado, 10 % rechazado por fondos insuficientes, 10 % no
+autorizado y 10 % error. Si querés mostrar un resultado en particular, cambiá los pesos en
+<code>application.properties</code> y reiniciá:</p>
+<div class="codigo" data-archivo="application.properties" data-lineas="36-43" data-marcar="38,40-43"></div>
+<table>
+<thead><tr><th style="width:40%">Querés mostrar…</th><th>Cambiá</th></tr></thead>
+<tbody>
+<tr><td>Siempre aprobado</td><td><code>peso.aprobado=100</code> y los otros tres en <code>0</code></td></tr>
+<tr><td>Siempre fondos insuficientes</td><td><code>peso.fondos-insuficientes=100</code> y los otros en <code>0</code></td></tr>
+<tr><td>Aprobar y rechazar a mano (CU-02 y CU-03)</td><td><code>autorizacion.automatica=false</code></td></tr>
+</tbody>
+</table>
+<div class="tip"><p>No hace falta cambiar nada para el oral. Si el sorteo no sale aprobado, se reintenta con otra
+<code>claveControl</code> y eso también sirve para explicar RN-05 (un pago no aprobado se reintenta con una clave
+nueva). Cambiar los pesos es solo si querés asegurarte un resultado.</p></div>
+
+<h2><span class="num">5</span> Problemas comunes en vivo</h2>
+<table>
+<thead><tr><th style="width:36%">Lo que pasa</th><th>Por qué y qué hacer</th></tr></thead>
+<tbody>
+<tr><td>401 en cualquier endpoint</td><td>No hiciste Authorize o el token venció. Volvé a hacer login y Authorize.</td></tr>
+<tr><td>422 <code>ORDER_NOT_PAYABLE</code> "ya tiene un pago pendiente o aprobado"</td><td>Ese pedido ya está pagado. Usá el
+pedido 2, o reiniciá la aplicación para tener el pedido 3 libre otra vez.</td></tr>
+<tr><td>El listado (CU-06 / CU-07) vuelve vacío</td><td>El Swagger completa solo los campos <code>desde</code> y
+<code>hasta</code> con fechas de ejemplo. Borralos antes de Execute.</td></tr>
+<tr><td>400 <code>VALIDATION_ERROR</code></td><td>Falta un campo o un UUID está mal copiado (por ejemplo, con comillas o
+espacios).</td></tr>
+<tr><td>404 <code>PAYMENT_NOT_FOUND</code></td><td>El código de pago es de otra ejecución. Copialo de la respuesta o de la
+consola de esta ejecución.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section>
+<h1>El recorrido de cualquier request</h1>
+<p>Antes de los casos de uso conviene tener claro el camino que hace <b>cualquier</b> request, porque es el mismo en
+los once. Si te piden "mostralo en el código", este es el orden en que se abren los archivos.</p>
+<figure class="diagrama" data-alto="17">
+<pre class="mermaid">
+flowchart TD
+    A["<b>Swagger</b> (o el módulo de Pedidos)<br/>request HTTP con JSON y header Authorization: Bearer"]
+    B["<b>CorrelationIdFilter</b><br/>toma o genera el X-Correlation-Id"]
+    C["<b>JwtAuthenticationFilter</b><br/>lee el Bearer y valida la firma con JwtService"]
+    D["<b>SecurityConfig</b><br/>¿el rol puede usar este endpoint?"]
+    E["<b>Controller</b><br/>@Valid valida el formato del DTO"]
+    F["<b>Service</b><br/>reglas de negocio RN-01 a RN-11"]
+    G["<b>Pago</b> (entidad)<br/>valida la transición de estado"]
+    H["<b>Repositories</b><br/>JPA sobre H2"]
+    I["<b>Clientes de otros módulos</b><br/>Usuarios, Pedidos, Notificaciones (simulados)"]
+    J["<b>Respuesta</b><br/>DTO en JSON + código HTTP"]
+    K["<b>GlobalExceptionHandler</b><br/>arma el ErrorResponse con code y correlationId"]
+    A --> B --> C --> D
+    D -- "sin token: 401 / sin rol: 403" --> K
+    D -- "permitido" --> E
+    E -- "formato inválido: 400" --> K
+    E --> F
+    F --> G
+    F --> H
+    F --> I
+    F -- "regla incumplida: PagoException" --> K
+    F --> J
+    K --> J
+    classDef err fill:#fdecec,stroke:#c0392b
+    class K err
+</pre>
+<figcaption>Camino de un request por las capas del módulo.</figcaption>
+</figure>
+<div class="oral"><p>Todo request entra por dos filtros: uno que le pone un identificador de correlación, para seguirlo en
+los logs y entre módulos, y otro que valida el JWT. Después <code>SecurityConfig</code> decide si ese rol puede usar el
+endpoint. El controlador no tiene lógica: valida el formato con <code>@Valid</code> y le pasa el DTO al servicio. El
+servicio aplica las reglas de negocio y, si algo no se cumple, tira una <code>PagoException</code> con un código de
+error. Esa excepción la atrapa el <code>GlobalExceptionHandler</code> y la convierte en el JSON de error del
+ecosistema, siempre con el mismo formato.</p></div>
+
+<h3>Los filtros: correlación y JWT</h3>
+<div class="codigo" data-archivo="config/CorrelationIdFilter.java" data-lineas="25-42" data-marcar="29-31,35"></div>
+<div class="codigo" data-archivo="security/JwtAuthenticationFilter.java" data-lineas="27-54" data-marcar="40,43-46"></div>
+
+<h3>Quién puede usar cada endpoint</h3>
+<div class="codigo" data-archivo="security/SecurityConfig.java" data-lineas="44-75"></div>
+
+<h3>Cómo se convierte un error en JSON</h3>
+<p>El servicio nunca arma respuestas HTTP. Lanza una <code>PagoException</code> con un <code>ErrorCode</code>, y el
+<code>ErrorCode</code> ya sabe qué código HTTP le corresponde:</p>
+<div class="lado">
+<div class="codigo" data-archivo="excepcion/PagoException.java" data-lineas="3-17"></div>
+<div class="codigo" data-archivo="excepcion/ErrorCode.java" data-lineas="9-22"></div>
+</div>
+<div class="codigo" data-archivo="excepcion/GlobalExceptionHandler.java" data-lineas="36-54" data-marcar="41-44"></div>
+<div class="preguntas">
+<div class="pregunta"><b>¿Por qué el controlador no tiene lógica?</b>Para separar responsabilidades: el controlador solo
+traduce HTTP (recibe el DTO, valida el formato y elige 200 o 201). Las reglas viven en el servicio, que se puede probar
+sin HTTP.</div>
+<div class="pregunta"><b>¿Qué diferencia hay entre @Valid y las validaciones del servicio?</b><code>@Valid</code> controla
+el formato (campos obligatorios, monto positivo, 2 decimales) y responde 400. El servicio controla las reglas de
+negocio, que necesitan datos (que el pedido exista, que el monto coincida) y responde 409 o 422.</div>
+<div class="pregunta"><b>¿Para qué sirve el correlationId?</b>Para seguir una misma operación entre módulos y en los logs.
+Viene en el header <code>X-Correlation-Id</code> o se genera, se devuelve en la respuesta y aparece en cada error y en el
+título de cada bloque de la consola.</div>
+</div>
+</section>

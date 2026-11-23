@@ -1,0 +1,91 @@
+<section>
+<h1>Hoja resumen para el oral</h1>
+<p>Una fila por caso de uso: qué endpoint ejecutar, por dónde entra al código y qué error conviene mostrar.</p>
+<table class="indice" style="font-size:8.4pt">
+<thead><tr><th style="width:8%">CU</th><th style="width:22%">Swagger</th><th style="width:20%">Controller</th><th style="width:24%">Service</th><th>Error para mostrar</th></tr></thead>
+<tbody>
+<tr><td>CU-01</td><td><code>POST /payments</code></td><td><code>iniciar()</code> 40</td><td><code>PagoService.iniciar()</code> 101,
+<code>validar()</code> 180</td><td>monto 100 en el pedido 2 → 422 PAYMENT_AMOUNT_MISMATCH</td></tr>
+<tr><td>CU-02</td><td><code>PATCH /payments/{c}/approve</code></td><td><code>aprobar()</code> 53</td><td><code>aprobarPago()</code> 237,
+<code>resolverManual()</code> 250</td><td>aprobar uno RECHAZADO → 409 PAYMENT_INVALID_STATE</td></tr>
+<tr><td>CU-03</td><td><code>PATCH /payments/{c}/reject</code></td><td><code>rechazar()</code> 59</td><td><code>rechazarPago()</code> 243</td>
+<td>rechazar uno APROBADO → 409</td></tr>
+<tr><td>CU-04</td><td><code>GET /payments/{c}</code></td><td><code>consultar()</code> 66</td><td><code>consultarPago()</code> 332</td>
+<td>código inexistente → 404 PAYMENT_NOT_FOUND</td></tr>
+<tr><td>CU-05</td><td><code>POST /payments/{c}/refund</code></td><td><code>reembolsar()</code> 73</td>
+<td><code>ReembolsoService.reembolsarPago()</code> 59, <code>registrar()</code> 92</td><td>más que lo disponible → 422 REFUND_EXCEEDS_AMOUNT</td></tr>
+<tr><td>CU-06</td><td><code>GET /payments</code></td><td><code>listar()</code> 87</td><td><code>listarPagos()</code> 343,
+<code>construirFiltro()</code> 406</td><td>sort=claveControl,asc → 400</td></tr>
+<tr><td>CU-07</td><td><code>GET /payments?codigoPedido=</code></td><td><code>listar()</code> 87</td><td><code>construirFiltro()</code> 421</td>
+<td>pedido sin pagos → 200 vacío (no es error)</td></tr>
+<tr><td>CU-08</td><td><code>POST /payment-methods</code></td><td><code>MedioPagoController.registrar()</code> 35</td>
+<td><code>registrarMedioPago()</code> 27, <code>enmascarar()</code> 68</td><td>número "1234" → 422 PAYMENT_METHOD_INVALID</td></tr>
+<tr><td>CU-09</td><td><code>POST /payments</code> repetido</td><td><code>iniciar()</code> 42</td><td><code>buscarPorClave()</code> 161</td>
+<td>misma clave, otro monto → 409 DUPLICATE_PAYMENT_REQUEST</td></tr>
+<tr><td>CU-10</td><td><code>GET /payments/{c}/history</code></td><td><code>historial()</code> 101</td><td><code>consultarHistorial()</code> 369</td>
+<td>código inexistente → 404</td></tr>
+<tr><td>CU-11</td><td><code>DELETE /payment-methods/{c}</code></td><td><code>MedioPagoController.eliminar()</code> 45</td>
+<td><code>eliminarMedioPago()</code> 40</td><td>código inexistente → 404 PAYMENT_METHOD_NOT_FOUND</td></tr>
+</tbody>
+</table>
+<p style="font-size:9pt">Todas las rutas empiezan con <code>/api/v1</code>. Los números son líneas de
+<code>PagoController</code>, <code>MedioPagoController</code>, <code>PagoService</code>, <code>ReembolsoService</code> y
+<code>MedioPagoService</code>.</p>
+
+<h2>Códigos de error y cuándo salen</h2>
+<table style="font-size:8.6pt">
+<thead><tr><th style="width:9%">HTTP</th><th style="width:33%">Código</th><th>Cuándo</th></tr></thead>
+<tbody>
+<tr><td>400</td><td>VALIDATION_ERROR</td><td>Falta un campo, formato inválido, filtros u orden inválidos. Lo corta <code>@Valid</code> o el servicio.</td></tr>
+<tr><td>401</td><td>UNAUTHORIZED</td><td>Sin token, token vencido o mal firmado. Lleva el header <code>WWW-Authenticate: Bearer</code>.</td></tr>
+<tr><td>403</td><td>FORBIDDEN</td><td>El rol no puede usar el endpoint, o el recurso es de otro usuario.</td></tr>
+<tr><td>404</td><td>PAYMENT_NOT_FOUND · PAYMENT_METHOD_NOT_FOUND · NOT_FOUND</td><td>No existe el pago, el medio de pago o la ruta.</td></tr>
+<tr><td>405</td><td>METHOD_NOT_ALLOWED</td><td>La ruta existe con otro verbo (por ejemplo POST a /approve). Lleva el header <code>Allow</code>.</td></tr>
+<tr><td>406 · 415</td><td>NOT_ACCEPTABLE · UNSUPPORTED_MEDIA_TYPE</td><td>El cliente pide o manda algo que no es JSON.</td></tr>
+<tr><td>409</td><td>PAYMENT_INVALID_STATE · DUPLICATE_PAYMENT_REQUEST</td><td>Transición de estado inválida · clave de control usada con otros datos.</td></tr>
+<tr><td>422</td><td>PAYMENT_AMOUNT_MISMATCH · PAYMENT_USER_INVALID · PAYMENT_METHOD_INVALID · ORDER_NOT_PAYABLE ·
+REFUND_EXCEEDS_AMOUNT</td><td>La solicitud está bien formada pero no cumple una regla de negocio.</td></tr>
+<tr><td>503</td><td>EXTERNAL_SERVICE_UNAVAILABLE</td><td>Pedidos o Usuarios no respondieron.</td></tr>
+<tr><td>500</td><td>INTERNAL_ERROR</td><td>Error no controlado. Nunca se muestra el stack trace.</td></tr>
+</tbody>
+</table>
+<div class="oral"><p>La diferencia que más preguntan es 400 contra 422. Un 400 es un request mal armado: falta un campo o un
+UUID no tiene formato de UUID. Un 422 es un request bien armado que no se puede procesar por una regla del negocio: el
+monto no coincide, el usuario está inactivo, el pedido ya está pagado. Y 409 es un conflicto con el estado actual del
+recurso: aprobar algo que ya está rechazado, o reusar una clave con otros datos.</p></div>
+</section>
+
+<section>
+<h1>Preguntas generales</h1>
+<p>Preguntas que pueden aparecer en cualquier caso de uso.</p>
+<div class="pregunta"><b>¿Cómo está organizado el proyecto?</b>Por capas: <code>controller</code> (HTTP y OpenAPI),
+<code>services</code> (reglas de negocio), <code>model</code> (entidades JPA y enums), <code>repository</code> (acceso a
+datos con Spring Data), <code>dto</code> (lo que entra y sale de la API), <code>integration</code> (clientes de otros
+módulos), <code>security</code> (JWT y roles), <code>excepcion</code> (errores) y <code>config</code> (filtros y datos de
+demo).</div>
+<div class="pregunta"><b>¿Por qué los controladores implementan una interfaz?</b><code>IPagoController</code> e
+<code>IMedioPagoController</code> tienen todas las anotaciones de OpenAPI (descripciones, códigos de respuesta). Así el
+controlador queda limpio y la documentación del Swagger sale de un solo lugar.</div>
+<div class="pregunta"><b>¿Por qué las entidades nunca salen de la API?</b>Para no exponer el id interno ni datos que no corresponden,
+y para que un cambio en la base no rompa el contrato. El <code>PagoMapper</code> convierte entidad en DTO dentro del
+servicio.</div>
+<div class="pregunta"><b>¿Qué base de datos usan?</b>H2 en memoria con JPA e Hibernate. Cada arranque empieza vacío y carga los
+datos de demo. Se puede ver en <code>http://localhost:8089/h2-console</code> (URL <code>jdbc:h2:mem:pagos</code>, usuario
+<code>sa</code>, sin contraseña).</div>
+<div class="pregunta"><b>¿Cómo se valida el JWT?</b>Localmente, con la firma: <code>JwtService.leer()</code> verifica firma y
+vencimiento con la clave secreta. No se consulta a Usuarios en cada request. Si el token es inválido, el filtro no
+autentica y Spring Security responde 401.</div>
+<div class="pregunta"><b>¿Cómo se comunica con los otros módulos?</b>Con interfaces (<code>PedidosClient</code>,
+<code>UsuariosClient</code>, <code>NotificacionesClient</code>) que tienen dos implementaciones: la simulada, con datos
+fijos, y la REST, que hace HTTP. Se elige con <code>integraciones.modo</code> en <code>application.properties</code>.</div>
+<div class="pregunta"><b>¿Qué pasa si Notificaciones falla?</b>El pago no se revierte. El <code>NotificacionesGateway</code> atrapa
+el error, lo deja en el log y en la consola, y la operación sigue (decisión DEC-08).</div>
+<div class="pregunta"><b>¿Qué hace el usuario demo?</b>Simula al módulo de Usuarios, que es el único emisor real de JWT. Tiene los
+cinco roles para poder probar todo con un login. En la integración real cada token trae solo los roles de quien llama.</div>
+<div class="pregunta"><b>¿Cómo se prueban las reglas?</b>Con tests de JUnit y MockMvc: <code>PagosApiTest</code> (flujo
+completo, roles, errores, concurrencia), <code>AutorizacionSimuladaTest</code> (el sorteo y cada resultado),
+<code>RestClientsTest</code> (clientes REST con un servidor falso) y <code>OpenApiContractTest</code> (que el Swagger
+respete el contrato). Se corren con <code>mvn test</code>.</div>
+<div class="pregunta"><b>¿Por qué se guardan montos con BigDecimal?</b>Porque <code>double</code> tiene errores de redondeo
+(0.1 + 0.2 no da 0.3). Con <code>BigDecimal</code> y escala 2 la comparación con el total del pedido es exacta.</div>
+</section>

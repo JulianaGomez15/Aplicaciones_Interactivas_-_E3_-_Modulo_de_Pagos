@@ -1,0 +1,138 @@
+<section>
+<div class="cu-titulo"><div class="id">CU-02</div><h1>Autorizar pago (modo manual)</h1></div>
+<div class="ficha">
+<div class="k">Endpoint</div><div><code>PATCH /api/v1/payments/{codigoPago}/approve</code></div>
+<div class="k">Rol</div><div>SERVICIO_ESCRITURA</div>
+<div class="k">Actor</div><div>Servicio de Pedidos</div>
+<div class="k">Respuesta</div><div>200 OK</div>
+<div class="k">Reglas</div><div class="ancho">RN-03 solo un pago APROBADO hace avanzar el pedido · RN-04 transiciones · RN-09
+historial · RN-10 repetir no cambia nada</div>
+<div class="k">Errores</div><div class="ancho">404 PAYMENT_NOT_FOUND · 409 PAYMENT_INVALID_STATE</div>
+</div>
+<div class="oral"><p>Este caso de uso aprueba a mano un pago que está PENDIENTE. En el diseño original era Pedidos el que
+llamaba a aprobar o rechazar. Cuando agregamos el sorteo, el pago pasó a resolverse solo al iniciarlo, así que esta
+operación quedó para el modo manual, que se activa con <code>autorizacion.automatica=false</code>.</p>
+<p>Comparte el mismo método que usa el sorteo para cambiar el estado, así que las reglas son las mismas: solo se aprueba
+un pago PENDIENTE, se registra en el historial y, después del commit, se avisa a Pedidos y se pide el comprobante.</p></div>
+<div class="ojo"><p>Para mostrarlo hay que reiniciar con <code>autorizacion.automatica=false</code> en
+<code>application.properties</code>. Si no, todo pago nuevo ya sale resuelto y lo único que se puede mostrar es la
+idempotencia (aprobar uno ya APROBADO da 200 sin cambios) o el 409 (aprobar uno RECHAZADO).</p></div>
+
+<h2><span class="num">1</span> Consola</h2>
+<p>En modo manual, iniciar un pago (CU-01) lo deja PENDIENTE. Fijate que el bloque termina sin sorteo:</p>
+<pre class="consola" data-cap="manual:cu02-pendiente"></pre>
+<p>Al aprobarlo, el bloque es más corto: no hay validaciones contra otros módulos porque ya se hicieron al crearlo.</p>
+<pre class="consola" data-cap="manual:cu02-ok"></pre>
+<p>Si se aprueba de nuevo el mismo pago, no se repite nada (RN-10): no hay aviso ni notificación.</p>
+<pre class="consola" data-cap="manual:cu02-repetido"></pre>
+<p>Y si se intenta aprobar un pago que está RECHAZADO, la transición no es válida:</p>
+<pre class="consola" data-cap="manual:cu02-error"></pre>
+
+<h2><span class="num">2</span> Swagger</h2>
+<ol class="hacer">
+<li>Con la aplicación en modo manual, iniciá un pago con <code>POST /api/v1/payments</code> (igual que en CU-01). Responde
+201 con <code>"estado": "PENDIENTE"</code>. Copiá el <code>codigoPago</code>.</li>
+<li>Abrí <code>PATCH /api/v1/payments/{codigoPago}/approve</code> → <b>Try it out</b> → pegá el código en
+<code>codigoPago</code> → <b>Execute</b>.</li>
+<li>Mostrá el 200 con <code>"estado": "APROBADO"</code>.</li>
+<li>Ejecutá otra vez: vuelve 200 igual (idempotencia). Mostralo en la consola: dice "sin cambios".</li>
+</ol>
+<figure><img class="media" data-cap="manual:cu02-pendiente"><figcaption>Modo manual: el pago se crea PENDIENTE.</figcaption></figure>
+<figure><img class="media" data-cap="manual:cu02-ok"><figcaption>PATCH approve: 200 con el pago APROBADO.</figcaption></figure>
+<figure><img class="media" data-cap="manual:cu02-error"><figcaption>Aprobar un pago RECHAZADO: 409 PAYMENT_INVALID_STATE.</figcaption></figure>
+</section>
+
+<section>
+<h2 style="margin-top:0"><span class="num">3</span> Código</h2>
+<figure class="diagrama" data-alto="11">
+<pre class="mermaid">
+flowchart TD
+    A["Swagger: PATCH /api/v1/payments/{codigoPago}/approve"] --> B["SecurityConfig, línea 53<br/>rol SERVICIO_ESCRITURA"]
+    B --> C["PagoController.aprobar(), línea 53"]
+    C --> D["PagoService.aprobarPago(), línea 237"]
+    D --> E["resolverManual(), línea 250"]
+    E --> F["cambiarEstado(), línea 271<br/>transacción: busca el pago y Pago.resolver(APROBADO)"]
+    F -- "no existe" --> R1["404 PAYMENT_NOT_FOUND"]
+    F -- "ya estaba APROBADO" --> R2["200 sin cambios (RN-10)"]
+    F -- "estado final distinto" --> R3["409 PAYMENT_INVALID_STATE"]
+    F -- "estaba PENDIENTE" --> G["despuesDeResolver(), línea 284<br/>aviso a Pedidos + comprobante"]
+    G --> H["200 OK con el pago APROBADO"]
+    classDef err fill:#fdecec,stroke:#c0392b
+    classDef ok fill:#eaf6ea,stroke:#3c8d3c
+    class R1,R3 err
+    class R2,H ok
+</pre>
+<figcaption>Recorrido de CU-02 por el código.</figcaption>
+</figure>
+<div class="codigo" data-archivo="controller/PagoController.java" data-lineas="51-55" data-marcar="52-54"></div>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="235-239" data-marcar="238"></div>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="250-281" data-marcar="254,257-261,262,272-275,277"></div>
+<div class="oral"><p>Aprobar y rechazar usan el mismo método, <code>resolverManual</code>, con distinto estado destino. Adentro de
+una transacción, <code>cambiarEstado</code> busca el pago por su código. Si ya está en el estado pedido, devuelve
+<code>cambio = false</code> y no se hace nada más: eso es la idempotencia de RN-10. Si no, <code>Pago.resolver()</code>
+valida la transición y tira 409 si no es válida. Recién con el commit hecho se avisa a Pedidos y se notifica.</p></div>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="380-386" data-marcar="381-384"></div>
+
+<div class="preguntas">
+<h3>Si te preguntan…</h3>
+<div class="pregunta"><b>¿Por qué PATCH y no POST?</b>Porque modifica parcialmente un recurso que ya existe: cambia el estado del
+pago. Es lo que decidió el equipo; el swagger general del ecosistema todavía lo tenía como POST y lo actualizamos.</div>
+<div class="pregunta"><b>¿Por qué aprobar dos veces da 200 y no error?</b>Por idempotencia (RN-10): si Pedidos reintenta porque
+no le llegó la respuesta, no tiene que ver un error ni generar dos avisos. Lo detecta la línea 273.</div>
+<div class="pregunta"><b>¿Si el pago está RECHAZADO, se puede aprobar?</b>No. RECHAZADO es un estado final. Para reintentar hay
+que crear un pago nuevo con otra clave de control (RN-05).</div>
+<div class="pregunta"><b>¿Qué pasa si dos requests aprueban el mismo pago a la vez?</b>La entidad tiene <code>@Version</code>
+(bloqueo optimista): la segunda falla al guardar y el <code>GlobalExceptionHandler</code> responde 409.</div>
+</div>
+</section>
+
+<section>
+<div class="cu-titulo"><div class="id">CU-03</div><h1>Rechazar pago (modo manual)</h1></div>
+<div class="ficha">
+<div class="k">Endpoint</div><div><code>PATCH /api/v1/payments/{codigoPago}/reject</code></div>
+<div class="k">Rol</div><div>SERVICIO_ESCRITURA</div>
+<div class="k">Body</div><div><code>{"motivo": "…"}</code> (opcional)</div>
+<div class="k">Respuesta</div><div>200 OK</div>
+<div class="k">Reglas</div><div class="ancho">RN-03 el pedido no avanza · RN-04 · RN-05 reintento con clave nueva · RN-09 · RN-10</div>
+<div class="k">Errores</div><div class="ancho">400 VALIDATION_ERROR (motivo de más de 255) · 404 PAYMENT_NOT_FOUND · 409 PAYMENT_INVALID_STATE</div>
+</div>
+<div class="oral"><p>Es el espejo de CU-02: pasa un pago PENDIENTE a RECHAZADO, guardando el motivo. El motivo va al historial y
+también se devuelve en la respuesta, así Pedidos sabe por qué no se cobró. Si no se manda motivo, se guarda "Rechazo
+simulado". Como el pago no se aprobó, el pedido no avanza; para volver a intentar se crea un pago nuevo con otra clave
+de control.</p></div>
+
+<h2><span class="num">1</span> Consola</h2>
+<pre class="consola" data-cap="manual:cu03-pendiente"></pre>
+<pre class="consola" data-cap="manual:cu03-ok"></pre>
+<p>La marca roja <code>[X]</code> en AUTORIZACION no es un error del sistema: indica que el pago no quedó aprobado. El
+resultado se pinta en rojo por lo mismo.</p>
+
+<h2><span class="num">2</span> Swagger</h2>
+<ol class="hacer">
+<li>En modo manual, iniciá un pago y copiá el <code>codigoPago</code> (o usá el pedido 2 con la billetera de la consola).</li>
+<li>Abrí <code>PATCH /api/v1/payments/{codigoPago}/reject</code> → <b>Try it out</b> → código en <code>codigoPago</code>.</li>
+<li>En el body poné <code>{"motivo": "Fondos insuficientes"}</code> → <b>Execute</b>.</li>
+<li>Mostrá el 200 con <code>"estado": "RECHAZADO"</code> y el <code>motivo</code>.</li>
+<li>Para el error: aprobá ese mismo pago con CU-02 → 409.</li>
+</ol>
+<figure><img class="media" data-cap="manual:cu03-ok"><figcaption>PATCH reject con motivo: 200 con el pago RECHAZADO.</figcaption></figure>
+
+<h2><span class="num">3</span> Código</h2>
+<p>Recorre exactamente el mismo camino que CU-02 (<code>resolverManual</code> → <code>cambiarEstado</code> →
+<code>despuesDeResolver</code>). Lo único propio es la entrada del motivo:</p>
+<div class="codigo" data-archivo="controller/PagoController.java" data-lineas="57-62" data-marcar="58-61"></div>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="241-248" data-marcar="244-247"></div>
+<div class="codigo" data-archivo="dto/RechazarPagoRequest.java" data-lineas="6-12" data-marcar="10"></div>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="296-300" data-marcar="299"></div>
+<div class="oral"><p>El body es opcional (<code>required = false</code>): si no viene motivo, se usa "Rechazo simulado". En
+<code>cambiarEstado</code> el motivo se guarda en el pago y en el historial. Después del commit, como el pago no quedó
+aprobado, en vez del comprobante se le pide a Notificaciones el aviso de rechazo con el motivo.</p></div>
+<div class="preguntas">
+<h3>Si te preguntan…</h3>
+<div class="pregunta"><b>¿Dónde queda guardado el motivo?</b>En dos lugares: en la columna <code>motivo_estado</code> del pago,
+que se devuelve en <code>motivo</code>, y en el registro del historial (se ve en CU-10).</div>
+<div class="pregunta"><b>¿Qué diferencia hay con NO_AUTORIZADO o ERROR?</b>Los tres son estados finales de un pago no aprobado.
+RECHAZADO es por fondos insuficientes (o rechazo manual), NO_AUTORIZADO es que el banco no lo autorizó y ERROR es una
+falla técnica. Los dos últimos solo los genera el sorteo.</div>
+</div>
+</section>

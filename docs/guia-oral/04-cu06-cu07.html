@@ -1,0 +1,120 @@
+<section>
+<div class="cu-titulo"><div class="id">CU-06</div><h1>Listar pagos</h1></div>
+<div class="ficha">
+<div class="k">Endpoint</div><div><code>GET /api/v1/payments</code></div>
+<div class="k">Roles</div><div>ADMINISTRADOR, ANALISTA, SERVICIO_LECTURA</div>
+<div class="k">Filtros</div><div><code>estado</code>, <code>codigoUsuario</code>, <code>codigoPedido</code>, <code>desde</code>, <code>hasta</code></div>
+<div class="k">Paginación</div><div><code>page</code>, <code>size</code> (máx. 100), <code>sort</code></div>
+<div class="k">Errores</div><div class="ancho">400 VALIDATION_ERROR (estado inválido, desde posterior a hasta, orden por un campo no
+permitido) · 401 · 403</div>
+</div>
+<div class="oral"><p>Es el listado para auditoría y para las métricas que consume Analítica. Devuelve una página de pagos con
+filtros opcionales, que se pueden combinar: por estado, por usuario, por pedido y por rango de fechas. La paginación y
+el orden los resuelve Spring Data con <code>Pageable</code>, y los filtros se arman dinámicamente con una
+<code>Specification</code> de JPA.</p></div>
+
+<h2><span class="num">1</span> Consola</h2>
+<pre class="consola" data-cap="automatico:cu06-ok"></pre>
+<p>El listado no imprime bloque. Si te piden la consola, mostrá las líneas del arranque: ahí se ve que se crearon un
+pago aprobado y uno rechazado, que son los que aparecen en el listado.</p>
+
+<h2><span class="num">2</span> Swagger</h2>
+<ol class="hacer">
+<li>Abrí <code>GET /api/v1/payments</code> → <b>Try it out</b>.</li>
+<li><b>Borrá los campos <code>desde</code> y <code>hasta</code></b>: el Swagger los completa con fechas de ejemplo y el
+listado sale vacío.</li>
+<li>En <code>estado</code> elegí <b>APROBADO</b> del desplegable → <b>Execute</b>.</li>
+<li>Mostrá <code>content</code> (los pagos) y los datos de la página: <code>page</code>, <code>size</code>,
+<code>totalElements</code>, <code>totalPages</code>.</li>
+<li>Para el error: poné <code>sort</code> = <code>claveControl,asc</code> → 400, porque solo se puede ordenar por
+fechaCreacion, fechaActualizacion, monto o estado.</li>
+</ol>
+<figure><img class="grande" data-cap="automatico:cu06-ok"><figcaption>Listado filtrado por estado APROBADO. Los campos desde y
+hasta están vacíos.</figcaption></figure>
+<pre class="json" data-cap="automatico:cu06-ok"></pre>
+<div class="ojo"><p>Si el listado vuelve con <code>"content": []</code>, casi seguro quedaron cargadas las fechas de
+ejemplo en <code>desde</code> y <code>hasta</code>. Borralas y ejecutá de nuevo.</p></div>
+</section>
+
+<section>
+<h2 style="margin-top:0"><span class="num">3</span> Código</h2>
+<figure class="diagrama" data-alto="10">
+<pre class="mermaid">
+flowchart TD
+    A["GET /api/v1/payments?estado=…"] --> B["SecurityConfig, línea 59<br/>ADMINISTRADOR, ANALISTA o SERVICIO_LECTURA"]
+    B --> C["PagoController.listar(), línea 87<br/>@RequestParam + Pageable"]
+    C --> D["PagoService.listarPagos(), línea 343<br/>valida estado, fechas y orden"]
+    D --> E["construirFiltro(), línea 406<br/>Specification con los filtros"]
+    E --> F["PagoRepository.findAll(spec, página)"]
+    F --> G["200 OK · PaginaPagosResponse"]
+    D -- "parámetro inválido" --> X["400 VALIDATION_ERROR"]
+    classDef err fill:#fdecec,stroke:#c0392b
+    class X err
+</pre>
+<figcaption>Recorrido de CU-06 por el código.</figcaption>
+</figure>
+<div class="codigo" data-archivo="controller/PagoController.java" data-lineas="85-97" data-marcar="88-93"></div>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="340-364" data-marcar="346-347,350-354,357-359"></div>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="406-432" data-marcar="410-413,415-429"></div>
+<div class="oral"><p>El controlador recibe cada filtro como <code>@RequestParam</code> opcional y la paginación como
+<code>Pageable</code>, con 20 por página y orden por fecha de creación descendente por defecto. El servicio valida los
+parámetros: que el estado exista, que <code>desde</code> no sea posterior a <code>hasta</code> y que el orden sea por un
+campo permitido. Después arma la consulta con una <code>Specification</code>: agrega una condición por cada filtro que
+vino. Así un solo método resuelve cualquier combinación de filtros.</p></div>
+<div class="preguntas">
+<h3>Si te preguntan…</h3>
+<div class="pregunta"><b>¿Qué es el fetch join de la línea 412?</b>El medio de pago es una relación LAZY. Sin el fetch join,
+para cada pago de la página se haría una consulta más para traer su medio de pago (el problema N+1). Con el fetch join
+viene todo en una sola consulta. No se aplica al <code>count</code> de la paginación.</div>
+<div class="pregunta"><b>¿Por qué validar el campo de orden?</b>Para no dejar ordenar por cualquier columna (por ejemplo la
+clave de control) y para responder 400 claro en lugar de un error de JPA.</div>
+<div class="pregunta"><b>¿Por qué el rango "hasta" usa el día siguiente?</b>Porque <code>hasta</code> es inclusive: se buscan
+fechas menores al comienzo del día siguiente (línea 428), así entra todo el día pedido.</div>
+</div>
+</section>
+
+<section>
+<div class="cu-titulo"><div class="id">CU-07</div><h1>Consultar los pagos de un pedido</h1></div>
+<div class="ficha">
+<div class="k">Endpoint</div><div><code>GET /api/v1/payments?codigoPedido=…</code></div>
+<div class="k">Roles</div><div>ADMINISTRADOR, ANALISTA, SERVICIO_LECTURA</div>
+<div class="k">Actor</div><div>Servicio de Pedidos o Administrador</div>
+<div class="k">Respuesta</div><div>200 OK (lista vacía si no hay)</div>
+<div class="k">Reglas</div><div class="ancho">RN-05 un pedido puede tener varios intentos de pago</div>
+</div>
+<div class="oral"><p>Devuelve todos los intentos de pago de un pedido, para reconstruir qué pasó. Puede haber más de uno
+porque un pago no aprobado se reintenta con otra clave. No tiene endpoint propio: reutiliza el listado de CU-06 con el
+filtro <code>codigoPedido</code>. Lo hicimos así para no chocar con <code>GET /api/v1/payments/{codigoPago}</code> de
+CU-04, que tiene la misma forma de URL.</p></div>
+
+<h2><span class="num">1</span> Consola</h2>
+<pre class="consola" data-cap="automatico:cu07-ok"></pre>
+<p>Tampoco imprime bloque. Lo interesante es contrastarlo con la consola de CU-01: los dos bloques de "INICIAR PAGO"
+del pedido 3 (el NO_AUTORIZADO y el APROBADO) son los dos intentos que devuelve este listado.</p>
+
+<h2><span class="num">2</span> Swagger</h2>
+<ol class="hacer">
+<li>Mismo endpoint que CU-06: <code>GET /api/v1/payments</code> → <b>Try it out</b>.</li>
+<li>Borrá <code>desde</code> y <code>hasta</code>, y dejá <code>estado</code> en "--".</li>
+<li>En <code>codigoPedido</code> poné <code>00000000-0000-0000-0001-000000000003</code> → <b>Execute</b>.</li>
+<li>Mostrá que vienen los dos intentos del pedido: el NO_AUTORIZADO con su motivo y el APROBADO.</li>
+<li>Con un pedido sin pagos (por ejemplo el <code>…0004</code>) vuelve 200 con <code>content</code> vacío, no 404.</li>
+</ol>
+<figure><img class="grande" data-cap="automatico:cu07-ok"><figcaption>Pagos del pedido 3: los dos intentos de CU-01.</figcaption></figure>
+<pre class="json" data-cap="automatico:cu07-ok"></pre>
+
+<h2><span class="num">3</span> Código</h2>
+<p>Es exactamente el recorrido de CU-06. La única diferencia es qué condición agrega <code>construirFiltro</code>:</p>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="421-423" data-marcar="422"></div>
+<div class="codigo" data-archivo="security/SecurityConfig.java" data-lineas="58-65" data-marcar="59,64"></div>
+<div class="oral"><p>Spring Security evalúa las reglas en orden. La de la línea 59 es para <code>/api/v1/payments</code> sin
+nada más: el listado, con o sin filtros. La de la línea 64 es para <code>/api/v1/payments/</code> seguido de un código:
+la consulta de CU-04. Por eso el filtro por pedido va como parámetro y no como parte de la ruta.</p></div>
+<div class="preguntas">
+<h3>Si te preguntan…</h3>
+<div class="pregunta"><b>¿Por qué no un endpoint /payments/order/{id}?</b>Porque sería otro endpoint para lo mismo que ya hace
+el listado. Con el filtro reutilizamos paginación, orden y permisos.</div>
+<div class="pregunta"><b>¿Por qué devuelve 200 vacío y no 404?</b>Porque la colección existe aunque no tenga elementos. 404 es
+para un recurso puntual que no existe, como un <code>codigoPago</code> inválido.</div>
+</div>
+</section>

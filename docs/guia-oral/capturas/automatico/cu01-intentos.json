@@ -1,0 +1,12 @@
+[
+  {
+    "intento": 1,
+    "estado": "NO_AUTORIZADO",
+    "motivo": "El banco no autorizo el pago: limite de compra excedido"
+  },
+  {
+    "intento": 2,
+    "estado": "APROBADO",
+    "motivo": null
+  }
+]

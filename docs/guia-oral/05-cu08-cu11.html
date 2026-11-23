@@ -1,0 +1,244 @@
+<section>
+<div class="cu-titulo"><div class="id">CU-08</div><h1>Registrar medio de pago</h1></div>
+<div class="ficha">
+<div class="k">Endpoint</div><div><code>POST /api/v1/payment-methods</code></div>
+<div class="k">Rol</div><div>CLIENTE</div>
+<div class="k">Body</div><div><code>tipo</code>, <code>numero</code></div>
+<div class="k">Respuesta</div><div>201 Created + Location</div>
+<div class="k">Reglas</div><div class="ancho">RN-08 nunca se guarda el número completo, solo los últimos 4 · el usuario sale del JWT</div>
+<div class="k">Errores</div><div class="ancho">400 VALIDATION_ERROR (falta un campo) · 401 · 403 · 422 PAYMENT_METHOD_INVALID
+(tipo no soportado o número inválido)</div>
+</div>
+<div class="oral"><p>El cliente registra un medio de pago simulado: tarjeta de crédito, de débito, billetera virtual o
+transferencia. Hay dos cosas importantes. La primera es que nunca guardamos el número completo: lo enmascaramos y
+nos quedamos solo con los últimos cuatro dígitos (RN-08); el número entero existe solo mientras dura el request. La
+segunda es que el usuario dueño del medio de pago no viene en el cuerpo, se toma del JWT, así nadie puede registrar
+un medio a nombre de otro.</p></div>
+
+<h2><span class="num">1</span> Consola</h2>
+<pre class="consola" data-cap="automatico:cu08-ok"></pre>
+<p>El alta de medios de pago no imprime bloque. En la consola del arranque se ven los dos medios que registra la demo
+para Ana, con sus códigos.</p>
+
+<h2><span class="num">2</span> Swagger</h2>
+<ol class="hacer">
+<li>Abrí <b>Medios de pago</b> → <code>POST /api/v1/payment-methods</code> → <b>Try it out</b>.</li>
+<li>Body: <code>{"tipo": "TARJETA_DEBITO", "numero": "4000 0000 0000 0002"}</code> → <b>Execute</b>.</li>
+<li>Mostrá el 201, que <code>detalleEnmascarado</code> es <code>**** **** **** 0002</code> y el header
+<code>location</code>.</li>
+<li>Copiá el <code>codigoMedioPago</code>: sirve para CU-01 y para CU-11.</li>
+<li>Para el error: <code>"numero": "1234"</code> con un tipo tarjeta → 422 (una tarjeta tiene entre 13 y 19 dígitos).</li>
+</ol>
+<figure><img class="grande" data-cap="automatico:cu08-ok"><figcaption>Alta de una tarjeta de débito: 201, número enmascarado y
+Location.</figcaption></figure>
+<figure><img class="media" data-cap="automatico:cu08-error"><figcaption>Número de tarjeta inválido: 422 PAYMENT_METHOD_INVALID.</figcaption></figure>
+</section>
+
+<section>
+<h2 style="margin-top:0"><span class="num">3</span> Código</h2>
+<figure class="diagrama" data-alto="10">
+<pre class="mermaid">
+flowchart TD
+    A["POST /api/v1/payment-methods"] --> B["SecurityConfig, línea 67<br/>rol CLIENTE"]
+    B --> C["MedioPagoController.registrar(), línea 35<br/>@Valid + usuario del JWT"]
+    C --> D["MedioPagoService.registrarMedioPago(), línea 27"]
+    D --> E["validar() y enmascarar(), líneas 53 a 84<br/>RN-08"]
+    E --> F["MedioPagoRepository.save()"]
+    F --> G["201 Created + Location"]
+    E -- "tipo o número inválido" --> X["422 PAYMENT_METHOD_INVALID"]
+    classDef err fill:#fdecec,stroke:#c0392b
+    class X err
+</pre>
+<figcaption>Recorrido de CU-08 por el código.</figcaption>
+</figure>
+<div class="codigo" data-archivo="controller/MedioPagoController.java" data-lineas="33-41" data-marcar="37-40"></div>
+<div class="codigo" data-archivo="services/MedioPagoService.java" data-lineas="25-37" data-marcar="29-31,33-34"></div>
+<div class="codigo" data-archivo="services/MedioPagoService.java" data-lineas="53-84" data-marcar="58,72,76,83"></div>
+<div class="oral"><p>El controlador le pasa al servicio el código de usuario que viene en el JWT, no uno del body. El servicio
+convierte el tipo al enum <code>TipoMedioPago</code> (si no existe, 422) y enmascara el número: para tarjetas exige
+entre 13 y 19 dígitos y guarda <code>**** **** **** </code> más los últimos cuatro; para billetera o transferencia,
+cuatro asteriscos y los últimos cuatro caracteres. El número completo nunca llega a la base.</p></div>
+<div class="codigo" data-archivo="dto/MedioPagoRequest.java" data-lineas="11-20" data-marcar="11,16-17"></div>
+<div class="preguntas">
+<h3>Si te preguntan…</h3>
+<div class="pregunta"><b>¿Dónde queda el número completo?</b>En ningún lado. Viaja en el request, se usa para sacar los últimos
+cuatro y se descarta. La entidad <code>MedioPago</code> solo tiene <code>detalleEnmascarado</code>.</div>
+<div class="pregunta"><b>¿Por qué el usuario no va en el body?</b>Porque el body lo puede escribir cualquiera. El JWT está
+firmado por el emisor, así que el código de usuario que trae es confiable.</div>
+<div class="pregunta"><b>¿Por qué 422 y no 400 si el número es inválido?</b>400 es para un request mal formado (falta un campo, un
+tipo de dato incorrecto), que corta <code>@Valid</code>. Un número de tarjeta con pocos dígitos está bien formado pero
+no cumple una regla del negocio: eso es 422.</div>
+</div>
+</section>
+
+<section>
+<div class="cu-titulo"><div class="id">CU-09</div><h1>Detectar solicitudes duplicadas (idempotencia)</h1></div>
+<div class="ficha">
+<div class="k">Endpoint</div><div><code>POST /api/v1/payments</code> (repetido)</div>
+<div class="k">Rol</div><div>SERVICIO_ESCRITURA</div>
+<div class="k">Respuesta</div><div>200 OK con el pago existente</div>
+<div class="k">Error</div><div>409 DUPLICATE_PAYMENT_REQUEST</div>
+<div class="k">Reglas</div><div class="ancho">RN-01 misma clave y mismos datos devuelve el pago existente; misma clave con otros datos, 409 ·
+RN-05</div>
+</div>
+<div class="oral"><p>Si Pedidos manda la misma solicitud dos veces, por ejemplo porque se cortó la red y reintenta, no
+podemos cobrar dos veces. Para eso cada solicitud trae una clave de control. Si llega una clave que ya usamos con los
+mismos datos, devolvemos el pago original con 200, sin crear otro y sin volver a sortear. Si la clave ya se usó pero con
+datos distintos, es un error del que llama: respondemos 409. Y si llegan dos iguales exactamente al mismo tiempo, lo
+resuelve la base de datos con una restricción UNIQUE.</p></div>
+
+<h2><span class="num">1</span> Consola</h2>
+<p>Repetimos la solicitud aprobada de CU-01 (clave <code>oral-2</code>). No valida ni sortea: devuelve el pago que ya existe.</p>
+<pre class="consola" data-cap="automatico:cu09-repetido"></pre>
+<p>La misma clave con otro monto (31000 en vez de 32000):</p>
+<pre class="consola" data-cap="automatico:cu09-conflicto"></pre>
+
+<h2><span class="num">2</span> Swagger</h2>
+<ol class="hacer">
+<li>En <code>POST /api/v1/payments</code>, volvé a ejecutar exactamente el mismo body de CU-01 que salió APROBADO.</li>
+<li>Mostrá que ahora es <b>200</b> (no 201) y que el <code>codigoPago</code> es el mismo de antes.</li>
+<li>Cambiá solo el <code>monto</code> dejando la misma <code>claveControl</code> → <b>409</b>
+<code>DUPLICATE_PAYMENT_REQUEST</code>.</li>
+</ol>
+<figure><img class="media" data-cap="automatico:cu09-repetido"><figcaption>Misma clave y mismos datos: 200 con el mismo codigoPago.</figcaption></figure>
+<figure><img class="media" data-cap="automatico:cu09-conflicto"><figcaption>Misma clave con otro monto: 409.</figcaption></figure>
+<div class="tip"><p>La consola del arranque ya prueba las dos cosas: "Rechazo esperado [Clave repetida con datos distintos]" y
+"Misma clave y mismos datos -&gt; devuelve el pago original". Es una buena forma de mostrarlo sin tocar nada.</p></div>
+</section>
+
+<section>
+<h2 style="margin-top:0"><span class="num">3</span> Código</h2>
+<figure class="diagrama" data-alto="8.5">
+<pre class="mermaid">
+flowchart TD
+    A["POST /api/v1/payments con una claveControl"] --> B["PagoService.iniciar(), línea 113<br/>buscarPorClave()"]
+    B -- "la clave no existe" --> C["sigue CU-01 normal"]
+    B -- "existe, mismos datos" --> D["repetido(), línea 153<br/>200 con el pago existente"]
+    B -- "existe, otros datos" --> E["409 DUPLICATE_PAYMENT_REQUEST"]
+    C --> F["INSERT con clave_control UNIQUE"]
+    F -- "otro request la insertó primero" --> G["catch DataIntegrityViolationException, línea 123<br/>devuelve el pago del ganador"]
+    classDef err fill:#fdecec,stroke:#c0392b
+    classDef ok fill:#eaf6ea,stroke:#3c8d3c
+    class E err
+    class D,G ok
+</pre>
+<figcaption>Los tres caminos de la idempotencia.</figcaption>
+</figure>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="160-177" data-marcar="163,167-174"></div>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="111-131" data-marcar="113-116,121-131"></div>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="153-158" data-marcar="157"></div>
+<div class="codigo" data-archivo="model/Pago.java" data-lineas="43-45" data-marcar="44"></div>
+<div class="oral"><p>Antes de validar nada, el servicio busca la clave. Si la encuentra, compara pedido, usuario, medio de pago
+y monto: si coinciden devuelve el pago con <code>creado = false</code>, y el controlador lo transforma en 200. Si no
+coinciden, 409. El caso difícil es la carrera: dos requests iguales que llegan a la vez y los dos ven que la clave no
+existe. Para eso la columna es UNIQUE: el segundo INSERT falla, lo atrapamos en la línea 123 y devolvemos el pago que
+creó el primero.</p></div>
+<div class="preguntas">
+<h3>Si te preguntan…</h3>
+<div class="pregunta"><b>¿Por qué no alcanza con buscar la clave antes de insertar?</b>Porque entre la búsqueda y el INSERT
+puede entrar otro request. La única garantía real es la restricción UNIQUE de la base.</div>
+<div class="pregunta"><b>¿Está probado?</b>Sí: <code>PagosApiTest.solicitudesSimultaneasConLaMismaClaveCreanUnSoloPago</code>
+lanza seis hilos a la vez con la misma clave y verifica que se crea un solo pago.</div>
+<div class="pregunta"><b>¿Y si el pago con esa clave quedó RECHAZADO?</b>Repetir la clave devuelve ese mismo pago rechazado. Para
+reintentar hay que mandar una clave nueva (RN-05).</div>
+</div>
+</section>
+
+<section>
+<div class="cu-titulo"><div class="id">CU-10</div><h1>Consultar el historial de estados</h1></div>
+<div class="ficha">
+<div class="k">Endpoint</div><div><code>GET /api/v1/payments/{codigoPago}/history</code></div>
+<div class="k">Rol</div><div>ADMINISTRADOR</div>
+<div class="k">Respuesta</div><div>200 OK (lista ordenada por fecha)</div>
+<div class="k">Error</div><div>404 PAYMENT_NOT_FOUND</div>
+<div class="k">Reglas</div><div class="ancho">RN-09 cada cambio de estado queda registrado, incluida el alta</div>
+</div>
+<div class="oral"><p>Devuelve la línea de tiempo completa de un pago: cada cambio de estado con el estado anterior, el nuevo,
+el motivo y la fecha. El primer registro es el alta, por eso su estado anterior es nulo. Sirve para auditoría: con el
+historial se puede reconstruir todo lo que le pasó a un pago. Solo lo puede ver un administrador.</p></div>
+
+<h2><span class="num">1</span> Consola</h2>
+<pre class="consola" data-cap="automatico:cu10-ok"></pre>
+<p>La consulta no imprime bloque, pero cada registro del historial corresponde a un bloque que ya vimos: el alta en
+"REGISTRO" de CU-01, la aprobación en "AUTORIZACION" y el reembolso total en "REGISTRO" de CU-05.</p>
+
+<h2><span class="num">2</span> Swagger</h2>
+<ol class="hacer">
+<li>Abrí <code>GET /api/v1/payments/{codigoPago}/history</code> → <b>Try it out</b>.</li>
+<li>Pegá el código del pago de CU-01 (si ya hiciste el reembolso total de CU-05, mejor) → <b>Execute</b>.</li>
+<li>Mostrá los registros en orden: alta (PENDIENTE), aprobación y, si corresponde, el pase a REEMBOLSADO.</li>
+</ol>
+<figure><img class="grande" data-cap="automatico:cu10-ok"><figcaption>Historial del pago de CU-01 después del reembolso total.</figcaption></figure>
+<pre class="json" data-cap="automatico:cu10-ok"></pre>
+<div class="tip"><p>El reembolso parcial no aparece en el historial porque no cambia el estado del pago. Si te preguntan
+dónde quedó, está en la tabla <code>reembolso</code>, no en el historial de estados.</p></div>
+
+<h2><span class="num">3</span> Código</h2>
+<div class="codigo" data-archivo="controller/PagoController.java" data-lineas="99-103" data-marcar="101-102"></div>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="366-376" data-marcar="370-371"></div>
+<div class="codigo" data-archivo="repository/HistorialEstadoPagoRepository.java" data-lineas="9-11" data-marcar="10"></div>
+<p>Y dónde se escribe cada registro:</p>
+<div class="lado">
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="224-233" data-marcar="227,231"></div>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="388-393" data-marcar="390,392"></div>
+</div>
+<div class="oral"><p>Primero se verifica que el pago exista, para responder 404 si no. Después el repositorio trae los
+registros con un método derivado del nombre: Spring Data arma la consulta a partir de
+<code>findByPagoCodigoPagoOrderByFechaAscIdAsc</code>, filtrando por el código del pago y ordenando por fecha y por id.
+Los registros se escriben en dos lugares: el alta en <code>registrarPago</code> y cada cambio en
+<code>registrarHistorial</code>.</p></div>
+<div class="preguntas">
+<h3>Si te preguntan…</h3>
+<div class="pregunta"><b>¿Por qué ordena también por id?</b>Porque dos cambios pueden tener la misma fecha: el alta y el resultado del sorteo
+se registran casi al mismo tiempo. El id desempata y mantiene el orden real.</div>
+<div class="pregunta"><b>¿Por qué solo ADMINISTRADOR?</b>Es información de auditoría, no del cliente. Está en
+<code>SecurityConfig</code>, línea 62.</div>
+</div>
+</section>
+
+<section>
+<div class="cu-titulo"><div class="id">CU-11</div><h1>Dar de baja un medio de pago</h1></div>
+<div class="ficha">
+<div class="k">Endpoint</div><div><code>DELETE /api/v1/payment-methods/{codigoMedioPago}</code></div>
+<div class="k">Rol</div><div>CLIENTE (solo los suyos)</div>
+<div class="k">Respuesta</div><div>204 No Content (sin cuerpo)</div>
+<div class="k">Errores</div><div>403 FORBIDDEN · 404 PAYMENT_METHOD_NOT_FOUND</div>
+</div>
+<div class="oral"><p>El cliente da de baja un medio de pago propio. La baja es lógica: no se borra la fila, se marca como
+inactivo. Así los pagos que ya se hicieron con ese medio siguen teniendo a qué apuntar, pero el medio ya no se puede
+usar para pagos nuevos. Responde 204 porque no hay nada que devolver, y si se repite vuelve 204 igual.</p></div>
+
+<h2><span class="num">1</span> Consola</h2>
+<pre class="consola" data-cap="automatico:cu11-ok"></pre>
+<p>La baja no imprime bloque. Pero si después se intenta pagar con ese medio (CU-01), la consola muestra que la
+validación del medio de pago falla:</p>
+<pre class="consola" data-cap="automatico:cu11-despues"></pre>
+
+<h2><span class="num">2</span> Swagger</h2>
+<ol class="hacer">
+<li>Abrí <code>DELETE /api/v1/payment-methods/{codigoMedioPago}</code> → <b>Try it out</b>.</li>
+<li>Pegá el <code>codigoMedioPago</code> que creaste en CU-08 → <b>Execute</b>.</li>
+<li>Mostrá el <b>204</b> sin cuerpo.</li>
+<li>Intentá un pago (CU-01) con ese medio → 422 <code>PAYMENT_METHOD_INVALID</code>.</li>
+<li>Con un código inexistente → 404 <code>PAYMENT_METHOD_NOT_FOUND</code>.</li>
+</ol>
+<figure><img class="media" data-cap="automatico:cu11-ok"><figcaption>Baja del medio de pago: 204 No Content.</figcaption></figure>
+<figure><img class="media" data-cap="automatico:cu11-despues"><figcaption>Pagar con el medio dado de baja: 422.</figcaption></figure>
+
+<h2><span class="num">3</span> Código</h2>
+<div class="codigo" data-archivo="controller/MedioPagoController.java" data-lineas="43-49" data-marcar="47-48"></div>
+<div class="codigo" data-archivo="services/MedioPagoService.java" data-lineas="39-51" data-marcar="42-43,45-46,48-49"></div>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="189-194" data-marcar="190"></div>
+<div class="oral"><p>El servicio busca el medio por su código: si no existe, 404; si es de otro usuario, 403. Si está activo
+lo desactiva; si ya estaba inactivo no hace nada, y por eso repetir la baja también da 204. No hay un
+<code>save</code> explícito: como el método es <code>@Transactional</code> y la entidad está administrada por JPA, el
+cambio se guarda solo al terminar la transacción. Al iniciar un pago, la validación de la línea 190 rechaza los medios
+inactivos.</p></div>
+<div class="preguntas">
+<h3>Si te preguntan…</h3>
+<div class="pregunta"><b>¿Por qué no se borra la fila?</b>Porque los pagos anteriores tienen una clave foránea a ese medio de
+pago. Borrarlo rompería el historial de pagos.</div>
+<div class="pregunta"><b>¿Por qué 204 y no 200?</b>Porque no hay cuerpo que devolver. 204 significa que la operación salió bien y
+que la respuesta está vacía.</div>
+</div>
+</section>

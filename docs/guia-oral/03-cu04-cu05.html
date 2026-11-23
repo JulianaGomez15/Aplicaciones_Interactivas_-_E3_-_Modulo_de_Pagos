@@ -1,0 +1,155 @@
+<section>
+<div class="cu-titulo"><div class="id">CU-04</div><h1>Consultar pago</h1></div>
+<div class="ficha">
+<div class="k">Endpoint</div><div><code>GET /api/v1/payments/{codigoPago}</code></div>
+<div class="k">Roles</div><div>CLIENTE (solo los suyos), ADMINISTRADOR, SERVICIO_LECTURA</div>
+<div class="k">Actor</div><div>Portal Web, Pedidos o Administrador</div>
+<div class="k">Respuesta</div><div>200 OK</div>
+<div class="k">Reglas</div><div class="ancho">RN-08 el medio de pago sale enmascarado · un CLIENTE solo ve sus pagos</div>
+<div class="k">Errores</div><div class="ancho">401 · 403 FORBIDDEN (pago de otro usuario) · 404 PAYMENT_NOT_FOUND</div>
+</div>
+<div class="oral"><p>Devuelve el estado actual de un pago: el estado, el motivo, el monto y el medio de pago enmascarado.
+Siempre se busca por el código público, un UUID, nunca por el id interno de la base. Y si quien consulta es un
+cliente, solo puede ver sus propios pagos: eso se controla con el código de usuario que viene adentro del JWT.</p></div>
+
+<h2><span class="num">1</span> Consola</h2>
+<pre class="consola" data-cap="automatico:cu04-ok"></pre>
+<p>Las consultas no imprimen bloque. Lo que sí sirve de la consola es el código de un pago para consultar: el del
+pedido 1 aparece al arrancar en la línea "Misma clave y mismos datos -&gt; devuelve el pago original". También sirve
+el <code>codigoPago</code> que devolvió CU-01.</p>
+
+<h2><span class="num">2</span> Swagger</h2>
+<ol class="hacer">
+<li>Abrí <code>GET /api/v1/payments/{codigoPago}</code> → <b>Try it out</b>.</li>
+<li>Pegá un <code>codigoPago</code> (el de CU-01, el del <code>location</code> o el de la consola) → <b>Execute</b>.</li>
+<li>Mostrá el 200 y que el medio de pago sale enmascarado: <code>**** **** **** 0002</code>.</li>
+<li>Para el error, cambiá un carácter del código → 404 <code>PAYMENT_NOT_FOUND</code>.</li>
+</ol>
+<figure><img class="media" data-cap="automatico:cu04-ok"><figcaption>Consulta del pago creado en CU-01: 200.</figcaption></figure>
+<figure><img class="media" data-cap="automatico:cu04-error"><figcaption>Código inexistente: 404 PAYMENT_NOT_FOUND.</figcaption></figure>
+<div class="tip"><p>El 403 (pago de otro usuario) no se puede mostrar con el usuario demo, porque todos los pagos de la demo
+son de Ana. Explicalo con el código: está en las líneas 334 a 336 de <code>PagoService</code>, y está probado en
+<code>PagosApiTest</code>.</p></div>
+
+<h2><span class="num">3</span> Código</h2>
+<figure class="diagrama" data-alto="10">
+<pre class="mermaid">
+flowchart TD
+    A["GET /api/v1/payments/{codigoPago}"] --> B["SecurityConfig, línea 64<br/>CLIENTE, ADMINISTRADOR o SERVICIO_LECTURA"]
+    B --> C["PagoController.consultar(), línea 66<br/>principal.restringirAUsuario()"]
+    C --> D["PagoService.consultarPago(), línea 332<br/>buscarEntidad() + ¿es del cliente?"]
+    D --> E["PagoMapper.toResponse()<br/>Entity → DTO, medio enmascarado"]
+    E --> F["200 OK"]
+    D -- "no existe" --> X["404"]
+    D -- "es de otro cliente" --> Y["403"]
+    classDef err fill:#fdecec,stroke:#c0392b
+    class X,Y err
+</pre>
+<figcaption>Recorrido de CU-04 por el código.</figcaption>
+</figure>
+<div class="codigo" data-archivo="controller/PagoController.java" data-lineas="64-69" data-marcar="67-68"></div>
+<div class="codigo" data-archivo="security/JwtPrincipal.java" data-lineas="27-37" data-marcar="32-36"></div>
+<div class="codigo" data-archivo="services/PagoService.java" data-lineas="330-338" data-marcar="333-336"></div>
+<div class="codigo" data-archivo="services/PagoMapper.java" data-lineas="13-22" data-marcar="17-21"></div>
+<div class="oral"><p>El controlador recibe el <code>JwtPrincipal</code>, que es la identidad que armó el filtro a partir del
+token. <code>restringirAUsuario()</code> devuelve el código del usuario si el rol es CLIENTE, o <code>null</code> si es
+un administrador o un servicio, que pueden ver todo. El servicio busca el pago y, si hay restricción y no coincide,
+responde 403. La entidad nunca sale del servicio: el <code>PagoMapper</code> la convierte en DTO, y el medio de pago
+viaja ya enmascarado.</p></div>
+<div class="preguntas">
+<h3>Si te preguntan…</h3>
+<div class="pregunta"><b>¿Por qué se busca por UUID y no por id?</b>El id es interno y secuencial: exponerlo deja adivinar
+cuántos pagos hay y probar ids vecinos. El <code>codigoPago</code> es un UUID único que se genera en
+<code>@PrePersist</code> y es lo único que sale de la API.</div>
+<div class="pregunta"><b>¿Pagos le pregunta a Usuarios quién es el que consulta?</b>No. El código del usuario viene firmado
+adentro del JWT y se valida localmente. A Usuarios solo se lo consulta al iniciar un pago, para saber si está activo.</div>
+</div>
+</section>
+
+<section>
+<div class="cu-titulo"><div class="id">CU-05</div><h1>Reembolsar pago</h1></div>
+<div class="ficha">
+<div class="k">Endpoint</div><div><code>POST /api/v1/payments/{codigoPago}/refund</code></div>
+<div class="k">Roles</div><div>SERVICIO_ESCRITURA, ADMINISTRADOR</div>
+<div class="k">Body</div><div><code>monto</code>, <code>motivo</code>, <code>claveControl</code></div>
+<div class="k">Respuesta</div><div>201 Created (200 si se repite la clave)</div>
+<div class="k">Reglas</div><div class="ancho">RN-06 solo pagos APROBADO · RN-07 no superar lo disponible · RN-04 · RN-09 · RN-10 idempotencia</div>
+<div class="k">Errores</div><div class="ancho">400 · 404 PAYMENT_NOT_FOUND · 409 PAYMENT_INVALID_STATE, DUPLICATE_PAYMENT_REQUEST ·
+422 REFUND_EXCEEDS_AMOUNT</div>
+</div>
+<div class="oral"><p>Devuelve total o parcialmente un pago aprobado, por ejemplo cuando se cancela un pedido. Se puede
+reembolsar en varias partes, pero la suma nunca puede superar lo que se cobró. Un reembolso parcial deja el pago
+APROBADO; cuando se devuelve el total, el pago pasa a REEMBOLSADO y queda en el historial. Igual que el pago, el
+reembolso lleva su propia clave de control para que no se duplique si se manda dos veces.</p></div>
+
+<h2><span class="num">1</span> Consola</h2>
+<p>Un reembolso parcial de 12000 sobre el pago de 32000 de CU-01:</p>
+<pre class="consola" data-cap="automatico:cu05-parcial"></pre>
+<p>Pedir 25000 cuando quedan 20000 disponibles corta en la validación de RN-07:</p>
+<pre class="consola" data-cap="automatico:cu05-error"></pre>
+<p>Y reembolsar los 20000 restantes cubre el total, así que el pago pasa a REEMBOLSADO:</p>
+<pre class="consola" data-cap="automatico:cu05-total"></pre>
+
+<h2><span class="num">2</span> Swagger</h2>
+<ol class="hacer">
+<li>Abrí <code>POST /api/v1/payments/{codigoPago}/refund</code> → <b>Try it out</b>.</li>
+<li>En <code>codigoPago</code> poné un pago APROBADO: el de CU-01 o el del pedido 1 que muestra la consola al arrancar
+(ese tiene 10000 disponibles).</li>
+<li>Body: <code>{"monto": 12000, "motivo": "Faltó un producto", "claveControl": "reembolso-1"}</code> → <b>Execute</b>.</li>
+<li>Mostrá el 201 y <code>montoDisponible</code>: lo que queda para reembolsar.</li>
+<li>Ejecutá lo mismo otra vez: 200 con el mismo <code>codigoReembolso</code> (idempotencia).</li>
+<li>Pedí más de lo disponible con otra clave → 422. Después el resto exacto → el pago queda REEMBOLSADO (verificalo con
+CU-04 o CU-10).</li>
+</ol>
+<figure><img class="media" data-cap="automatico:cu05-parcial"><figcaption>Reembolso parcial: 201 y quedan 20000 disponibles.</figcaption></figure>
+<figure><img class="media" data-cap="automatico:cu05-error"><figcaption>Monto mayor al disponible: 422 REFUND_EXCEEDS_AMOUNT.</figcaption></figure>
+</section>
+
+<section>
+<h2 style="margin-top:0"><span class="num">3</span> Código</h2>
+<figure class="diagrama" data-alto="12">
+<pre class="mermaid">
+flowchart TD
+    A["POST /api/v1/payments/{codigoPago}/refund"] --> B["SecurityConfig, línea 56<br/>SERVICIO_ESCRITURA o ADMINISTRADOR"]
+    B --> C["PagoController.reembolsar(), línea 73<br/>@Valid ReembolsoRequest"]
+    C --> D["ReembolsoService.reembolsarPago(), línea 59"]
+    D --> E["registrar(), línea 92 · una transacción<br/>buscarParaActualizar(): lee el pago con bloqueo"]
+    E -- "clave ya usada" --> R1["200 con el reembolso existente (RN-10)"]
+    E -- "no está APROBADO" --> R2["409 PAYMENT_INVALID_STATE (RN-06)"]
+    E -- "supera lo disponible" --> R3["422 REFUND_EXCEEDS_AMOUNT (RN-07)"]
+    E --> F["guarda el Reembolso · si cubre el total:<br/>Pago.marcarReembolsado() + historial"]
+    F --> G["después del commit: comprobante a Notificaciones"]
+    G --> H["201 Created + Location"]
+    classDef err fill:#fdecec,stroke:#c0392b
+    classDef ok fill:#eaf6ea,stroke:#3c8d3c
+    class R2,R3 err
+    class R1,H ok
+</pre>
+<figcaption>Recorrido de CU-05 por el código.</figcaption>
+</figure>
+<div class="codigo" data-archivo="controller/PagoController.java" data-lineas="71-83" data-marcar="75-78,80-82"></div>
+<div class="codigo" data-archivo="services/ReembolsoService.java" data-lineas="57-90" data-marcar="69,71-76,78"></div>
+<div class="codigo" data-archivo="services/ReembolsoService.java" data-lineas="92-146" data-marcar="95,100,103-110,113,120-121,131-134"></div>
+<div class="oral"><p>Todo el registro pasa en una sola transacción. Lo primero es leer el pago con un bloqueo de escritura: si
+llegan dos reembolsos al mismo tiempo sobre el mismo pago, el segundo espera a que termine el primero, y así no se
+pueden pasar del total entre los dos. Después se suma lo ya reembolsado, se revisa la clave de control, que el pago esté
+APROBADO y que el monto no supere lo disponible. Si con este reembolso se llega a cero, el pago pasa a REEMBOLSADO. La
+notificación sale fuera de la transacción, para no mantener el bloqueo mientras se espera a otro módulo.</p></div>
+<div class="lado">
+<div class="codigo" data-archivo="repository/PagoRepository.java" data-lineas="25-28" data-marcar="26"></div>
+<div class="codigo" data-archivo="repository/ReembolsoRepository.java" data-lineas="15-17" data-marcar="16"></div>
+</div>
+<div class="codigo" data-archivo="model/Pago.java" data-lineas="112-118" data-marcar="113,117"></div>
+<div class="preguntas">
+<h3>Si te preguntan…</h3>
+<div class="pregunta"><b>¿Cómo se calcula lo disponible?</b>Monto del pago menos la suma de los reembolsos de ese pago. La suma
+la hace la base con <code>coalesce(sum(r.monto), 0)</code> (ReembolsoRepository, línea 16).</div>
+<div class="pregunta"><b>¿Por qué un reembolso parcial no cambia el estado?</b>Porque el pago sigue siendo un cobro válido con
+saldo. Solo cuando no queda nada pasa a REEMBOLSADO, que es la única transición permitida desde APROBADO.</div>
+<div class="pregunta"><b>¿Por qué acá hay bloqueo pesimista y en el pago optimista?</b>En el reembolso el riesgo es que dos
+reembolsos simultáneos sumen más que el total, así que se serializan. En el cambio de estado del pago alcanza con
+detectar el choque (<code>@Version</code>) y responder 409.</div>
+<div class="pregunta"><b>¿Qué pasa si repito la clave con otro monto?</b>409 <code>DUPLICATE_PAYMENT_REQUEST</code> (línea 105):
+la misma clave solo vale para la misma solicitud.</div>
+</div>
+</section>
